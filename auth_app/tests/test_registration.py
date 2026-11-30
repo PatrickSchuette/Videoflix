@@ -108,3 +108,45 @@ class ActivationTests(APITestCase):
         """A uid that does not belong to any user returns 400."""
         response = self.client.get(self.get_activation_url("invalid", self.token))
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+@patch("auth_app.api.utils.django_rq.enqueue", side_effect=run_job_immediately)
+class RepeatedRegistrationTests(APITestCase):
+    """Tests for registering again with the email of an account that was never activated."""
+
+    def setUp(self) -> None:
+        """Create an inactive user and prepare a new registration with another password."""
+        self.user = create_user(is_active=False)
+        self.old_token = default_token_generator.make_token(self.user)
+        self.data = {
+            "email": TEST_EMAIL,
+            "password": "NewPassword123",
+            "confirmed_password": "NewPassword123",
+        }
+
+    def test_repeated_registration_reuses_inactive_user(self, mock_enqueue: MagicMock) -> None:
+        """Registering again returns 201 and does not create a second user."""
+        response = self.client.post(
+            reverse("register"), self.data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(User.objects.filter(email=TEST_EMAIL).count(), 1)
+        self.assertEqual(response.data["user"]["id"], self.user.id)
+
+    def test_repeated_registration_sets_new_password(self, mock_enqueue: MagicMock) -> None:
+        """The inactive user gets the password from the new registration."""
+        self.client.post(reverse("register"), self.data, format="json")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("NewPassword123"))
+        self.assertFalse(self.user.is_active)
+
+    def test_repeated_registration_sends_new_email(self, mock_enqueue: MagicMock) -> None:
+        """A new activation email is sent for the repeated registration."""
+        self.client.post(reverse("register"), self.data, format="json")
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_old_activation_link_becomes_invalid(self, mock_enqueue: MagicMock) -> None:
+        """After registering again, the link from the first email no longer works."""
+        self.client.post(reverse("register"), self.data, format="json")
+        kwargs = {"uidb64": encode_user_id(self.user), "token": self.old_token}
+        response = self.client.get(reverse("activate", kwargs=kwargs))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

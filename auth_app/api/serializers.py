@@ -23,7 +23,7 @@ class RegistrationSerializer(serializers.Serializer):
         The check is case-insensitive and the address is stored in lowercase,
         so 'Max@Mail.de' and 'max@mail.de' count as the same user.
         """
-        if User.objects.filter(email__iexact=value).exists():
+        if User.objects.filter(email__iexact=value, is_active=True).exists():
             raise serializers.ValidationError("Email already in use.")
         return value.lower()
 
@@ -36,12 +36,10 @@ class RegistrationSerializer(serializers.Serializer):
     def create(self, validated_data: dict) -> User:
         """Create and return a new inactive user with a hashed password."""
         email = validated_data["email"]
-        return User.objects.create_user(
-            username=email,
-            email=email,
-            password=validated_data["password"],
-            is_active=False,
-        )
+        user, _ = User.objects.get_or_create(username=email, defaults={"email": email, "is_active": False})
+        user.set_password(validated_data["password"])
+        user.save()
+        return user
 
 
 class LoginSerializer(serializers.Serializer):
