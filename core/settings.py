@@ -203,6 +203,9 @@ REST_FRAMEWORK = {
 }
 
 TESTING = "test" in sys.argv
+if TESTING:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+    RQ_QUEUES["default"]["ASYNC"] = False
 
 if DEBUG and not TESTING:
     INSTALLED_APPS += ["debug_toolbar"]

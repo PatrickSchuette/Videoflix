@@ -22,6 +22,7 @@ from .utils import (
     queue_password_reset_email,
     set_access_cookie,
     set_auth_cookies,
+    queue_token_cleanup,
 )
 
 GENERIC_ERROR = {"detail": "Please check your input and try again."}
@@ -97,6 +98,7 @@ class LoginView(generics.GenericAPIView):
         response_data = {"detail": "Login successful", "user": {"id": user.id, "username": user.email}}
         response = Response(response_data, status=status.HTTP_200_OK)
         set_auth_cookies(response, str(refresh.access_token), str(refresh))
+        queue_token_cleanup()
         return response
 
 

@@ -14,7 +14,11 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
+from django.core.cache import cache
+from django.core.management import call_command
 
+TOKEN_CLEANUP_LOCK_KEY = "token_cleanup_lock"
+TOKEN_CLEANUP_INTERVAL = 60 * 60 * 24
 
 def encode_user_id(user: User) -> str:
     """Return the primary key of the user as a URL-safe base64 string (uidb64)."""
@@ -129,3 +133,25 @@ def blacklist_refresh_token(refresh_token: str) -> None:
         RefreshToken(refresh_token).blacklist()
     except TokenError:
         pass
+
+
+def flush_expired_tokens() -> None:
+    """
+    Background job that deletes all expired JWT refresh tokens from the database.
+
+    Runs simplejwt's 'flushexpiredtokens' command. Entries on the blacklist
+    are removed automatically together with their expired token.
+    """
+    call_command("flushexpiredtokens")
+
+
+def queue_token_cleanup() -> None:
+    """
+    Queue the token cleanup job, but at most once per day.
+
+    cache.add() only stores the lock if it does not exist yet and returns
+    True in that case. While the lock lives in Redis (24 hours), every
+    further call does nothing, so the cleanup is not started on every login.
+    """
+    if cache.add(TOKEN_CLEANUP_LOCK_KEY, True, timeout=TOKEN_CLEANUP_INTERVAL):
+        django_rq.enqueue(flush_expired_tokens)
