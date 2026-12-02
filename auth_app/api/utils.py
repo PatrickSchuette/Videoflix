@@ -36,14 +36,9 @@ def build_frontend_link(page: str, uidb64: str, token: str) -> str:
 
 
 def send_html_email(subject: str, template_name: str, context: dict, recipient: str) -> None:
-    """
-    Render an HTML email template and send it to a single recipient.
-
-    A plain-text version is generated from the HTML as a fallback for email
-    clients that cannot display HTML. This function runs inside the RQ worker.
-    """
+    """Render an email template and send it to a single recipient."""
     html_content = render_to_string(template_name, context)
-    text_content = strip_tags(html_content)
+    text_content = render_to_string(template_name.replace(".html", ".txt"), context)
     email = EmailMultiAlternatives(subject, text_content, settings.DEFAULT_FROM_EMAIL, [recipient])
     email.attach_alternative(html_content, "text/html")
     email.send()

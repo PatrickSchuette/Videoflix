@@ -29,6 +29,14 @@ class PasswordResetTests(APITestCase):
         self.assertEqual(len(mail.outbox), 1)
         html_content = mail.outbox[0].alternatives[0][0]
         self.assertIn(f"confirm_password.html?uid={encode_user_id(self.user)}", html_content)
+    
+    def test_reset_email_has_plain_text_version_with_link(self, mock_enqueue: MagicMock) -> None:
+        """The plain-text part of the reset email contains the link without any HTML."""
+        self.client.post(self.url, {"email": TEST_EMAIL}, format="json")
+        text_content = mail.outbox[0].body
+        self.assertIn(
+            f"confirm_password.html?uid={encode_user_id(self.user)}&token=", text_content)
+        self.assertNotIn("&amp;", text_content)
 
     def test_reset_for_unknown_email_sends_no_email(self, mock_enqueue: MagicMock) -> None:
         """An unknown email returns the same 200 response, but no email is sent."""

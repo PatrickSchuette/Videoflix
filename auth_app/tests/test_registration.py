@@ -48,6 +48,15 @@ class RegistrationTests(APITestCase):
         html_content = mail.outbox[0].alternatives[0][0]
         self.assertIn(f"activate.html?uid={encode_user_id(user)}", html_content)
         self.assertIn(response.data["token"], html_content)
+        
+    def test_activation_email_has_plain_text_version_with_link(self, mock_enqueue: MagicMock) -> None:
+        """The plain-text part of the email contains the activation link without any HTML."""
+        response = self.client.post(self.url, self.data, format="json")
+        user = User.objects.get(email=TEST_EMAIL)
+        text_content = mail.outbox[0].body
+        self.assertIn(
+            f"uid={encode_user_id(user)}&token={response.data['token']}", text_content)
+        self.assertNotIn("<", text_content)
 
     def test_register_stores_email_in_lowercase(self, mock_enqueue: MagicMock) -> None:
         """Email addresses are stored in lowercase, so the login is case-insensitive."""
