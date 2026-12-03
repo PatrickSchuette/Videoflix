@@ -1,0 +1,1334 @@
+{
+	"info": {
+		"_postman_id": "99bfe593-b627-41a5-b58c-9423df07a071",
+		"name": "Videoflix",
+		"description": "Full happy-path / unhappy-path test suite for the Videoflix backend.\n\nIMPORTANT: Run the whole collection top-to-bottom (Collection Runner), not individual requests in isolation. Later requests depend on environment variables (emails, ids, tokens) set by earlier ones.\n\nAuthentication works with HttpOnly cookies. Postman stores the cookies from the login response automatically and sends them with every following request, so no Authorization header is needed. Logout removes the cookies again.\n\nActivation: the register response contains the activation token, and the uidb64 is calculated from the user id in a pre-request script, so the account is activated without opening the email.\n\nVideos: the streaming requests need at least one video that was uploaded in the admin and converted by the RQ worker. Without such a video these requests are skipped.\n\nPassword confirm: the reset token is only sent by email, so the happy path of /api/password_confirm/ has to be tested manually with the link from the email. The collection checks the invalid-link case.\n\nThe 'Unauthenticated' folder must run last: it logs out and checks that the old refresh token is blacklisted.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "happy path",
+			"item": [
+				{
+					"name": "Auth",
+					"item": [
+						{
+							"name": "register_owner",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const NAME = pm.variables.replaceIn(\"{{$randomFirstName}} {{$randomLastName}}\");\nconst EMAIL = NAME.toLowerCase().replace(/ /g, \"_\") + \"_\" + Date.now() + \"@test.de\";\npm.variables.set(\"EMAIL\", EMAIL);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 201\", () => pm.response.to.have.status(201));\nconst body = pm.response.json();\npm.test(\"Response contains user id and email\", () => {\n    pm.expect(body.user.id).to.be.a(\"number\");\n    pm.expect(body.user.email).to.eql(pm.variables.get(\"EMAIL\"));\n});\npm.test(\"Activation token is returned\", () => pm.expect(body.token).to.be.a(\"string\").and.not.empty);\nif (pm.response.code === 201) {\n    pm.environment.set(\"ownerEmail\", body.user.email);\n    pm.environment.set(\"ownerId\", body.user.id);\n    pm.environment.set(\"activationToken\", body.token);\n}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{password}}\",\n    \"confirmed_password\": \"{{password}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "activate_owner",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"// uidb64 = the user id encoded in URL-safe base64 without padding (same as Django)\nconst userId = String(pm.environment.get(\"ownerId\"));\nconst encodeBase64 = require(\"btoa\");\nconst uid = encodeBase64(userId).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");\npm.variables.set(\"UID\", uid);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Activation message is returned\", () => pm.expect(pm.response.json().message).to.eql(\"Account successfully activated.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/activate/{{UID}}/{{activationToken}}/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"activate",
+										"{{UID}}",
+										"{{activationToken}}",
+										""
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "register_inactive",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const NAME = pm.variables.replaceIn(\"{{$randomFirstName}} {{$randomLastName}}\");\nconst EMAIL = NAME.toLowerCase().replace(/ /g, \"_\") + \"_\" + Date.now() + \"@test.de\";\npm.variables.set(\"EMAIL\", EMAIL);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 201\", () => pm.response.to.have.status(201));\nconst body = pm.response.json();\nif (pm.response.code === 201) {\n    pm.environment.set(\"inactiveEmail\", body.user.email);\n    pm.environment.set(\"inactiveId\", body.user.id);\n}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{password}}\",\n    \"confirmed_password\": \"{{password}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "register_inactive_again",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 201\", () => pm.response.to.have.status(201));\nconst body = pm.response.json();\npm.test(\"The existing inactive user is reused\", () => pm.expect(body.user.id).to.eql(pm.environment.get(\"inactiveId\")));\npm.test(\"A new activation token is returned\", () => pm.expect(body.token).to.be.a(\"string\").and.not.empty);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{inactiveEmail}}\",\n    \"password\": \"{{newPassword}}\",\n    \"confirmed_password\": \"{{newPassword}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "login_owner",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\nconst body = pm.response.json();\npm.test(\"Login message is returned\", () => pm.expect(body.detail).to.eql(\"Login successful\"));\npm.test(\"Response contains the logged-in user\", () => {\n    pm.expect(body.user.id).to.eql(pm.environment.get(\"ownerId\"));\n    pm.expect(body.user.username).to.eql(pm.environment.get(\"ownerEmail\"));\n});\npm.test(\"Tokens are not part of the response body\", () => pm.expect(body).to.not.have.any.keys(\"access\", \"refresh\", \"access_token\", \"refresh_token\"));\npm.test(\"access_token cookie is set\", () => pm.expect(pm.cookies.has(\"access_token\")).to.be.true);\npm.test(\"refresh_token cookie is set\", () => pm.expect(pm.cookies.has(\"refresh_token\")).to.be.true);\npm.environment.set(\"ownerRefreshToken\", pm.cookies.get(\"refresh_token\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/login/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"login",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{ownerEmail}}\",\n    \"password\": \"{{password}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "token_refresh",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\nconst body = pm.response.json();\npm.test(\"Refresh message is returned\", () => pm.expect(body.detail).to.eql(\"Token refreshed\"));\npm.test(\"New access token is returned\", () => pm.expect(body.access).to.be.a(\"string\").and.not.empty);\npm.test(\"access_token cookie is set\", () => pm.expect(pm.cookies.has(\"access_token\")).to.be.true);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/token/refresh/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"token",
+										"refresh",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "password_reset",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Reset message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"An email has been sent to reset your password.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/password_reset/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"password_reset",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{ownerEmail}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						}
+					]
+				},
+				{
+					"name": "Videos",
+					"item": [
+						{
+							"name": "list_videos",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\nconst body = pm.response.json();\npm.test(\"Response is a list\", () => pm.expect(body).to.be.an(\"array\"));\nif (body.length > 0) {\n    pm.test(\"Videos contain all documented fields\", () => pm.expect(body[0]).to.have.all.keys(\"id\", \"created_at\", \"title\", \"description\", \"thumbnail_url\", \"category\"));\n    pm.test(\"Videos are sorted newest first\", () => {\n        const dates = body.map(video => video.created_at);\n        pm.expect(dates).to.eql([...dates].sort().reverse());\n    });\n    const converted = body.find(video => video.thumbnail_url);\n    if (converted) {\n        pm.test(\"Thumbnail URL is absolute\", () => pm.expect(converted.thumbnail_url).to.match(/^https?:\\/\\//));\n        pm.environment.set(\"videoId\", converted.id);\n    }\n} else {\n    pm.environment.unset(\"videoId\");\n    console.log(\"No videos yet - upload a video in the admin to test the streaming endpoints.\");\n}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										""
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_playlist_480p",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Content-Type is HLS playlist\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/vnd.apple.mpegurl\"));\npm.test(\"Body is an M3U8 playlist\", () => pm.expect(pm.response.text()).to.match(/^#EXTM3U/));\nconst segment = pm.response.text().split(\"\\n\").find(line => line.trim().endsWith(\".ts\"));\npm.test(\"Playlist lists at least one segment\", () => pm.expect(segment).to.be.a(\"string\"));\nif (segment) { pm.environment.set(\"segmentName\", segment.trim()); }"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/480p/index.m3u8",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"480p",
+										"index.m3u8"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_playlist_720p",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Content-Type is HLS playlist\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/vnd.apple.mpegurl\"));\npm.test(\"Body is an M3U8 playlist\", () => pm.expect(pm.response.text()).to.match(/^#EXTM3U/));\nconst segment = pm.response.text().split(\"\\n\").find(line => line.trim().endsWith(\".ts\"));\npm.test(\"Playlist lists at least one segment\", () => pm.expect(segment).to.be.a(\"string\"));\nif (segment) { pm.environment.set(\"segmentName\", segment.trim()); }"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/720p/index.m3u8",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"720p",
+										"index.m3u8"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_playlist_1080p",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Content-Type is HLS playlist\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/vnd.apple.mpegurl\"));\npm.test(\"Body is an M3U8 playlist\", () => pm.expect(pm.response.text()).to.match(/^#EXTM3U/));\nconst segment = pm.response.text().split(\"\\n\").find(line => line.trim().endsWith(\".ts\"));\npm.test(\"Playlist lists at least one segment\", () => pm.expect(segment).to.be.a(\"string\"));\nif (segment) { pm.environment.set(\"segmentName\", segment.trim()); }"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/1080p/index.m3u8",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"1080p",
+										"index.m3u8"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_segment",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Content-Type is MPEG-TS\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"video/MP2T\"));\npm.test(\"Segment is not empty\", () => pm.expect(pm.response.responseSize).to.be.above(0));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/480p/{{segmentName}}",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"480p",
+										"{{segmentName}}"
+									]
+								}
+							},
+							"response": []
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "unhappy path",
+			"item": [
+				{
+					"name": "Auth",
+					"item": [
+						{
+							"name": "register_duplicate_email",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Generic error message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Please check your input and try again.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{ownerEmail}}\",\n    \"password\": \"{{password}}\",\n    \"confirmed_password\": \"{{password}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "register_password_mismatch",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const NAME = pm.variables.replaceIn(\"{{$randomFirstName}} {{$randomLastName}}\");\nconst EMAIL = NAME.toLowerCase().replace(/ /g, \"_\") + \"_\" + Date.now() + \"@test.de\";\npm.variables.set(\"EMAIL\", EMAIL);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Generic error message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Please check your input and try again.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{password}}\",\n    \"confirmed_password\": \"{{newPassword}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "register_password_too_short",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const NAME = pm.variables.replaceIn(\"{{$randomFirstName}} {{$randomLastName}}\");\nconst EMAIL = NAME.toLowerCase().replace(/ /g, \"_\") + \"_\" + Date.now() + \"@test.de\";\npm.variables.set(\"EMAIL\", EMAIL);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Generic error message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Please check your input and try again.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"short\",\n    \"confirmed_password\": \"short\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "register_invalid_email",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Generic error message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Please check your input and try again.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"no-email-address\",\n    \"password\": \"{{password}}\",\n    \"confirmed_password\": \"{{password}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "activate_invalid_token",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"// uidb64 = the user id encoded in URL-safe base64 without padding (same as Django)\nconst userId = String(pm.environment.get(\"ownerId\"));\nconst encodeBase64 = require(\"btoa\");\nconst uid = encodeBase64(userId).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");\npm.variables.set(\"UID\", uid);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Activation failed message is returned\", () => pm.expect(pm.response.json().message).to.eql(\"Activation failed.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/activate/{{UID}}/invalid-token/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"activate",
+										"{{UID}}",
+										"invalid-token",
+										""
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "activate_invalid_uid",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/activate/invalid/{{activationToken}}/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"activate",
+										"invalid",
+										"{{activationToken}}",
+										""
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "login_wrong_password",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Generic error message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Please check your input and try again.\"));\nconst setCookies = pm.response.headers.all().filter(h => h.key.toLowerCase() === \"set-cookie\");\npm.test(\"No new access_token cookie is set\", () => pm.expect(setCookies.map(h => h.value).join(\";\")).to.not.include(\"access_token=\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/login/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"login",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{ownerEmail}}\",\n    \"password\": \"WrongPassword123!\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "login_inactive_user",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Generic error message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Please check your input and try again.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/login/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"login",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"{{inactiveEmail}}\",\n    \"password\": \"{{newPassword}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "password_reset_unknown_email",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Same message as for a registered email\", () => pm.expect(pm.response.json().detail).to.eql(\"An email has been sent to reset your password.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/password_reset/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"password_reset",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"email\": \"unknown_{{$timestamp}}@test.de\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "password_confirm_invalid_token",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"// uidb64 = the user id encoded in URL-safe base64 without padding (same as Django)\nconst userId = String(pm.environment.get(\"ownerId\"));\nconst encodeBase64 = require(\"btoa\");\nconst uid = encodeBase64(userId).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");\npm.variables.set(\"UID\", uid);"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Invalid link message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Invalid or expired reset link.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/password_confirm/{{UID}}/invalid-token/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"password_confirm",
+										"{{UID}}",
+										"invalid-token",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"new_password\": \"{{newPassword}}\",\n    \"confirm_password\": \"{{newPassword}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "register_get_not_allowed",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 405\", () => pm.response.to.have.status(405));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/register/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"register",
+										""
+									]
+								}
+							},
+							"response": []
+						}
+					]
+				},
+				{
+					"name": "Videos",
+					"item": [
+						{
+							"name": "get_playlist_video_not_found",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 404\", () => pm.response.to.have.status(404));\npm.test(\"Not found message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Video or manifest not found.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/999999999/480p/index.m3u8",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"999999999",
+										"480p",
+										"index.m3u8"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_playlist_unknown_resolution",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/999p/index.m3u8",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"999p",
+										"index.m3u8"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_segment_not_found",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 404\", () => pm.response.to.have.status(404));\npm.test(\"Not found message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Video or segment not found.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/480p/999.ts",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"480p",
+										"999.ts"
+									]
+								}
+							},
+							"response": []
+						}
+					]
+				},
+				{
+					"name": "Unauthenticated",
+					"item": [
+						{
+							"name": "logout_owner",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));\npm.test(\"Logout message is returned\", () => pm.expect(pm.response.json().detail).to.include(\"Logout successful\"));\npm.test(\"access_token cookie was removed\", () => pm.expect(pm.cookies.has(\"access_token\")).to.be.false);\npm.test(\"refresh_token cookie was removed\", () => pm.expect(pm.cookies.has(\"refresh_token\")).to.be.false);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/logout/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"logout",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "list_videos_unauthenticated",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										""
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_playlist_unauthenticated",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/480p/index.m3u8",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"480p",
+										"index.m3u8"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "get_segment_unauthenticated",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"if (!pm.environment.get(\"videoId\")) {\n    console.log(\"No converted video found - upload a video in the admin first. Request skipped.\");\n    pm.execution.skipRequest();\n}"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/video/{{videoId}}/480p/{{segmentName}}",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"video",
+										"{{videoId}}",
+										"480p",
+										"{{segmentName}}"
+									]
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "logout_without_cookie",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));\npm.test(\"Missing token message is returned\", () => pm.expect(pm.response.json().detail).to.eql(\"Refresh token missing.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/logout/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"logout",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "token_refresh_without_cookie",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 400\", () => pm.response.to.have.status(400));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/token/refresh/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"token",
+										"refresh",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						},
+						{
+							"name": "token_refresh_with_blacklisted_token",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", () => pm.response.to.have.status(401));\n// The refresh token from before the logout must be on the blacklist now."
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Cookie",
+										"value": "refresh_token={{ownerRefreshToken}}",
+										"type": "text"
+									}
+								],
+								"url": {
+									"raw": "{{base_url}}/token/refresh/",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"token",
+										"refresh",
+										""
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"response": []
+						}
+					]
+				}
+			]
+		}
+	]
+}
