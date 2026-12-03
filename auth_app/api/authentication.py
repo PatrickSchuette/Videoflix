@@ -6,12 +6,7 @@ from django.contrib.auth.models import User
 
 
 class CookieJWTAuthentication(JWTAuthentication):
-    """
-    Authenticates API requests with the JWT access token from the HttpOnly cookie.
-
-    simple jwt normally expects the token in the 'Authorization' header. The token is read directly from
-    the 'access_token' cookie that the browser sends with every request.
-    """
+    """Authenticates API requests with the JWT access token from the HttpOnly cookie."""
 
     def authenticate(self, request: Request) -> tuple[User, Token] | None:
         """Return the user and the validated token, or None if no cookie is present."""

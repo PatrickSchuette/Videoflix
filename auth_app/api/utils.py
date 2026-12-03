@@ -26,12 +26,7 @@ def encode_user_id(user: User) -> str:
 
 
 def build_frontend_link(page: str, uidb64: str, token: str) -> str:
-    """
-    Build a link to a page of the frontend's auth folder.
-
-    The uid and token are attached as query parameters, because the frontend
-    reads them from the URL and forwards them to the backend.
-    """
+    """Build a link to a page of the frontend's auth folder."""
     return f"{settings.FRONTEND_URL}/pages/auth/{page}?uid={uidb64}&token={token}"
 
 
@@ -72,12 +67,9 @@ def queue_password_reset_email(user: User) -> None:
     reset link can only be used once.
     """
     token = default_token_generator.make_token(user)
-    link = build_frontend_link(
-        "confirm_password.html", encode_user_id(user), token)
+    link = build_frontend_link("confirm_password.html", encode_user_id(user), token)
     context = {"reset_link": link, "expiry_date": get_token_expiry()}
-    django_rq.enqueue(
-        send_html_email, "Reset your password", "auth_app/password_reset_email.html", context, user.email
-    )
+    django_rq.enqueue(send_html_email, "Reset your password", "auth_app/password_reset_email.html", context, user.email)
     
 def get_user_from_uid(uidb64: str) -> User | None:
     """
@@ -131,12 +123,7 @@ def blacklist_refresh_token(refresh_token: str) -> None:
 
 
 def flush_expired_tokens() -> None:
-    """
-    Background job that deletes all expired JWT refresh tokens from the database.
-
-    Runs simplejwt's 'flushexpiredtokens' command. Entries on the blacklist
-    are removed automatically together with their expired token.
-    """
+    """Background job that deletes all expired JWT refresh tokens from the database."""
     call_command("flushexpiredtokens")
 
 

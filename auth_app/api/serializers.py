@@ -19,9 +19,7 @@ class RegistrationSerializer(serializers.Serializer):
     def validate_email(self, value: str) -> str:
         """
         Ensure that the email address is not registered yet.
-
         The check is case-insensitive and the address is stored in lowercase,
-        so 'Max@Mail.de' and 'max@mail.de' count as the same user.
         """
         if User.objects.filter(email__iexact=value, is_active=True).exists():
             raise serializers.ValidationError("Email already in use.")
@@ -43,17 +41,13 @@ class RegistrationSerializer(serializers.Serializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    """
-    Validates the login data and checks the credentials.
-    """
+    """Validates the login data and checks the credentials."""
 
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True)
 
     def validate(self, attrs: dict) -> dict:
-        """
-        Authenticate the user with email and password.
-        """
+        """Authenticate the user with email and password."""
         user = authenticate(
             username=attrs["email"].lower(), password=attrs["password"])
         if user is None:
@@ -71,9 +65,7 @@ class PasswordResetSerializer(serializers.Serializer):
 class PasswordConfirmSerializer(serializers.Serializer):
     """
     Validates the new password sent from the reset password page.
-
-    Both fields must match and the password needs at least 8 characters,
-    the same rule as during registration.
+    Both fields must match and the password needs at least 8 characters
     """
 
     new_password = serializers.CharField(write_only=True, min_length=8)
